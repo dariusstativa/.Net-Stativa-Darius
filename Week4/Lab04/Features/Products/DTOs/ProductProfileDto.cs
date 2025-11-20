@@ -1,4 +1,6 @@
-﻿namespace Lab04.Features.Products.DTOs;
+﻿using Lab04.Features.Products.Validation;
+
+namespace Lab04.Features.Products.DTOs;
 
 public class ProductProfileDto
 {
@@ -7,7 +9,8 @@ public class ProductProfileDto
     public string Name { get; init; } = string.Empty;
 
     public string Brand { get; init; } = string.Empty;
-
+   
+    
     public string SKU { get; init; } = string.Empty;
 
     public string CategoryDisplayName { get; init; } = string.Empty;

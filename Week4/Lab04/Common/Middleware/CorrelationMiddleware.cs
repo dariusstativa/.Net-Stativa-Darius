@@ -1,6 +1,6 @@
-﻿using System;
-using System.Net;
+﻿using System.Net;
 using System.Text.Json;
+using FluentValidation;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -10,9 +10,9 @@ namespace Lab04.Middleware
     public class CorrelationMiddleware
     {
         private readonly RequestDelegate _next;
-        private readonly ILogger< CorrelationMiddleware> _logger;
+        private readonly ILogger<CorrelationMiddleware> _logger;
 
-        public  CorrelationMiddleware(RequestDelegate next, ILogger< CorrelationMiddleware> logger)
+        public CorrelationMiddleware(RequestDelegate next, ILogger<CorrelationMiddleware> logger)
         {
             _next = next;
             _logger = logger;
@@ -27,41 +27,53 @@ namespace Lab04.Middleware
             catch (Exception ex)
             {
                 _logger.LogError(ex,
-                    "An unhandled exception occurred. TraceId: {TraceId}",
+                    "Unhandled exception occurred. CorrelationId: {CorrelationId}",
                     context.TraceIdentifier);
 
                 await HandleExceptionAsync(context, ex);
             }
         }
 
-        private  async Task HandleExceptionAsync(HttpContext context, Exception ex)
+        private async Task HandleExceptionAsync(HttpContext context, Exception ex)
         {
             context.Response.ContentType = "application/json";
-            ErrorResponse errorResponse;
+
             int statusCode;
+            ErrorResponse error;
 
             switch (ex)
             {
+                case ValidationException vex:
+                    statusCode = (int)HttpStatusCode.BadRequest;
+                    error = new ErrorResponse(
+                        "VALIDATION_ERROR",
+                        string.Join(" | ", vex.Errors.Select(e => $"{e.PropertyName}: {e.ErrorMessage}"))
+                    );
+                    break;
+
                 case InvalidOperationException vex:
                     statusCode = (int)HttpStatusCode.BadRequest;
-                    errorResponse = new ErrorResponse("VALIDATION_ERROR", vex.Message);
+                    error = new ErrorResponse("VALIDATION_ERROR", vex.Message);
                     break;
 
                 case DbUpdateException dbEx:
                     statusCode = (int)HttpStatusCode.InternalServerError;
-                    errorResponse = new ErrorResponse("DATABASE_ERROR", dbEx.Message);
+                    error = new ErrorResponse(
+                        "DATABASE_ERROR",
+                        dbEx.InnerException?.Message ?? dbEx.Message
+                    );
                     break;
 
                 default:
                     statusCode = (int)HttpStatusCode.InternalServerError;
-                    errorResponse = new ErrorResponse("SERVER_ERROR", "An unexpected error occurred.");
+                    error = new ErrorResponse("SERVER_ERROR", "An unexpected error occurred.");
                     break;
             }
 
-            errorResponse.TraceId = context.TraceIdentifier;
+            error.TraceId = context.TraceIdentifier;
             context.Response.StatusCode = statusCode;
 
-            var json = JsonSerializer.Serialize(errorResponse, new JsonSerializerOptions
+            var json = JsonSerializer.Serialize(error, new JsonSerializerOptions
             {
                 PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
                 WriteIndented = true
@@ -72,16 +84,15 @@ namespace Lab04.Middleware
 
         public class ErrorResponse
         {
-            public ErrorResponse() { }
-            public ErrorResponse(string errorCode, string errorMessage) : this()
+            public ErrorResponse(string code, string message)
             {
-                ErrorCode = errorCode;
-                ErrorMessage = errorMessage;
+                ErrorCode = code;
+                ErrorMessage = message;
             }
 
             public string TraceId { get; set; } = string.Empty;
-            public string ErrorMessage { get; set; } = string.Empty;
-            public string ErrorCode { get; set; } = string.Empty;
+            public string ErrorCode { get; set; }
+            public string ErrorMessage { get; set; }
         }
     }
 }
